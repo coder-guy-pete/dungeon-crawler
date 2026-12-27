@@ -26,9 +26,10 @@ class AuthService {
         if (decoded?.exp && decoded?.exp < Date.now() / 1000) {
             return true;
         }
-        } catch (err) {
-        return false;
+        } catch {
+            return true;
         }
+        return false;
     }
 
     getToken(): string {

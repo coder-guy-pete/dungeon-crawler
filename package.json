@@ -1,20 +1,23 @@
 {
   "name": "dungeon-crawler",
   "version": "1.0.0",
-  "description": "an interactive story-based game built on the MERN stack.",
+  "description": "An 8-bit choose-your-own-adventure dungeon crawler built on the MERN stack.",
   "main": "index.js",
   "scripts": {
     "start": "node server/dist/server.js",
     "start:dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
     "server": "cd server && npm start",
-    "server:dev": "cd server && npm run watch",
+    "server:dev": "cd server && npm run dev",
     "install": "cd server && npm i && cd ../client && npm i",
     "client:build": "cd client && npm run build",
     "client:dev": "cd client && npm run dev",
-    "test": "cd client && npm run cy:run",
-    "seed": "cd server && npm run seed",
+    "test": "npm run test:server && npm run test:client",
     "build": "concurrently \"cd server && npm run build\" \"cd client && npm run build\"",
-    "render-build": "npm install && npm run build && npm run seed"
+    "render-build": "npm install && npm run build",
+    "play": "concurrently \"npm run dev:memory --prefix server\" \"npm run client:dev\"",
+    "test:server": "cd server && npm test",
+    "test:client": "cd client && npm run cy:run",
+    "art": "tsx scripts/scenes.mts"
   },
   "repository": {
     "type": "git",
@@ -28,8 +31,8 @@
   },
   "homepage": "https://github.com/coder-guy-pete/dungeon-crawler#readme",
   "devDependencies": {
-    "@types/jest": "^29.5.14",
     "concurrently": "^9.1.2",
-    "wait-on": "^8.0.3"
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16"
   }
 }

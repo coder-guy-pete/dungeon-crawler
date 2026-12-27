@@ -102,8 +102,9 @@ export const chapter3: Scene[] = [
                     fail: { to: 'c3_hale', text: 'A stone slides out onto your foot. The noise brings the rest down, and it brings Hale.', effects: { harm: { amount: 3, cause: 'beating', raw: true }, set: ['alarm'] } },
                 },
             },
-            { id: 'powder', text: 'Pack the cracks with black powder.', when: { has: { 'black-powder': 1 } }, to: 'c3_hale', effects: { take: { 'black-powder': 1 }, set: ['wall_down', 'dazed'], recap: 'You opened the pit with black powder.' } },
-            { id: 'pick', text: 'Forget the wall. Pick the gate.', when: { has: { lockpicks: 1 } }, to: 'c3_hale', effects: { set: ['wall_down', 'gate_open'] } },
+            { id: 'powder', text: 'Pack the cracks with black powder.', when: { has: { 'black-powder': 1 } }, locked: 'Needs black powder.', to: 'c3_hale', effects: { take: { 'black-powder': 1 }, set: ['wall_down', 'dazed'], recap: 'You opened the pit with black powder.' } },
+            { id: 'pick', text: 'Forget the wall. Pick the gate.', when: { has: { lockpicks: 1 } }, locked: 'Needs lockpicks.', to: 'c3_hale', effects: { set: ['wall_down', 'gate_open'] } },
+            { id: 'back', text: '"Not yet." Go back to the others.', to: 'c3_pit' },
         ],
     },
     {

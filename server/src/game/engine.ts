@@ -231,7 +231,8 @@ export function choose(story: Story, run: Run, choiceId: string, dice: Dice = d2
         next.lastRoll = null;
         if (choice.once) next.taken.push(`${scene.id}:${choice.id}`);
         if (!choice.check) {
-            follow(story, next, choice);
+            // A choice's own text is its label, not narration.
+            follow(story, next, { to: choice.to, ...(choice.effects && { effects: choice.effects }) });
             return;
         }
         const roll = rollFor(next, choice.check, dice, false);

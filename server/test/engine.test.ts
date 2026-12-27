@@ -13,7 +13,7 @@ const story: g.Story = Object.fromEntries([
     scene('a', {
         choices: [
             { id: 'roll', text: '', check: check() },
-            { id: 'pain', text: '', to: 'b', effects: { harm: { amount: 5, cause: 'blade' } } },
+            { id: 'pain', text: 'Ouch', to: 'b', effects: { harm: { amount: 5, cause: 'blade' } } },
             { id: 'die', text: '', to: 'b', effects: { harm: { amount: 99, cause: 'arrow' } } },
             { id: 'secret', text: '', to: 'b', when: { flags: ['x'] } },
             { id: 'hinted', text: '', to: 'b', when: { wears: 'lantern' }, locked: 'Needs light' },
@@ -54,6 +54,10 @@ describe('rolling', () => {
     it('follows success and failure', () => {
         expect(g.choose(story, start(), 'roll', die(15)).sceneId).toBe('b');
         expect(g.choose(story, start({ luck: 0 }), 'roll', die(2)).sceneId).toBe('c');
+    });
+    it('narrates outcomes, but never repeats the label of a plain choice', () => {
+        expect(g.choose(story, start(), 'roll', die(15)).note).toBe('yes');
+        expect(g.choose(story, start(), 'pain').note).toBeNull();
     });
     it('a natural 1 fails and a natural 20 succeeds', () => {
         const strong = start({ luck: 0, stats: { strength: 50, dexterity: 0, wisdom: 0, charm: 0 } });
