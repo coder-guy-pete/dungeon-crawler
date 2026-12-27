@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { User, StorySegment } from '../models/index.js';
 import { signToken, AuthenticationError } from '../utils/auth.js';
+import { ITEM_DEFINITIONS } from '../config/items.js';
 
 interface CreateUserArgs {
   input: {
@@ -33,6 +34,7 @@ interface AuthContext {
     losses: number;
     inventory?: { [key: string]: number };
     stats?: { [key: string]: number };
+    equipment?: { weapon: string | null; armor: string | null };
     currentSegmentId: number;
   }
 }
@@ -79,10 +81,11 @@ const resolvers = {
           Charm: 6,
           Luck: 8,
         },
+        equipment: { weapon: null, armor: null },
       });
 
       const token = signToken(user.username, user.email, user._id as mongoose.Types.ObjectId);
-      
+
       return { token, user };
     },
     login: async (_parent: any, { email, password }: LoginArgs) => {
@@ -105,7 +108,7 @@ const resolvers = {
     choosePath: async (_parent: any, { segmentId, choiceIndex }: ChoosePathArgs, context: AuthContext) => {
       if (context.user) {
         const segment = await StorySegment.findOne({ segmentId });
-        
+
         if (!segment) {
           throw new Error('Segment not found');
         }
@@ -116,6 +119,30 @@ const resolvers = {
 
         if (!user) {
           throw new Error('User not found');
+        }
+
+        // Enforce choice requirements
+        if (choice.requirements) {
+          const { inventory: reqInv, stats: reqStats } = choice.requirements as {
+            inventory?: Record<string, number>;
+            stats?: Record<string, number>;
+          };
+
+          if (reqInv) {
+            for (const [key, minQty] of Object.entries(reqInv)) {
+              if ((user.inventory?.[key] ?? 0) < minQty) {
+                throw new Error(`Requirement not met: need ${minQty}x ${key}`);
+              }
+            }
+          }
+
+          if (reqStats) {
+            for (const [key, minVal] of Object.entries(reqStats)) {
+              if ((user.stats?.[key] ?? 0) < minVal) {
+                throw new Error(`Requirement not met: ${key} must be at least ${minVal}`);
+              }
+            }
+          }
         }
 
         if (choice.effects) {
@@ -185,6 +212,7 @@ const resolvers = {
             Luck: 8,
           },
           inventory: {},
+          equipment: { weapon: null, armor: null },
           currentSegmentId: 0,
         };
 
@@ -196,6 +224,66 @@ const resolvers = {
         return resetUser;
       }
       throw new AuthenticationError('You need to be logged in!');
+    },
+    equipItem: async (_parent: any, { itemName }: { itemName: string }, context: AuthContext) => {
+      if (!context.user) throw new AuthenticationError('You need to be logged in!');
+
+      const def = ITEM_DEFINITIONS[itemName];
+      if (!def || def.type !== 'equipment' || !def.slot) {
+        throw new Error(`${itemName} cannot be equipped`);
+      }
+
+      const user = await User.findOne({ email: context.user.email });
+      if (!user) throw new Error('User not found');
+
+      const qty = user.inventory?.[itemName] ?? 0;
+      if (qty < 1) throw new Error(`You don't have ${itemName}`);
+
+      const slot = def.slot;
+      const currentEquipment = user.equipment ?? { weapon: null, armor: null };
+      const inventory = { ...(user.inventory ?? {}) };
+
+      // Return currently equipped item in slot to inventory
+      const currentlyEquipped = currentEquipment[slot];
+      if (currentlyEquipped) {
+        inventory[currentlyEquipped] = (inventory[currentlyEquipped] ?? 0) + 1;
+      }
+
+      // Move new item from inventory to equipment slot
+      inventory[itemName] = qty - 1;
+      if (inventory[itemName] === 0) {
+        delete inventory[itemName];
+      }
+
+      const newEquipment = { ...currentEquipment, [slot]: itemName };
+
+      return User.findOneAndUpdate(
+        { email: context.user.email },
+        { $set: { inventory, equipment: newEquipment } },
+        { new: true }
+      );
+    },
+    unequipItem: async (_parent: any, { slot }: { slot: string }, context: AuthContext) => {
+      if (!context.user) throw new AuthenticationError('You need to be logged in!');
+      if (slot !== 'weapon' && slot !== 'armor') throw new Error('Invalid slot');
+
+      const user = await User.findOne({ email: context.user.email });
+      if (!user) throw new Error('User not found');
+
+      const currentEquipment = user.equipment ?? { weapon: null, armor: null };
+      const equipped = currentEquipment[slot as 'weapon' | 'armor'];
+      if (!equipped) throw new Error('Nothing equipped in that slot');
+
+      const inventory = { ...(user.inventory ?? {}) };
+      inventory[equipped] = (inventory[equipped] ?? 0) + 1;
+
+      const newEquipment = { ...currentEquipment, [slot]: null };
+
+      return User.findOneAndUpdate(
+        { email: context.user.email },
+        { $set: { inventory, equipment: newEquipment } },
+        { new: true }
+      );
     },
   },
 };

@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { path1Segments } from './path1_seed.js';
 import { path2Segments } from './path2_seed.js';
 import { path3Segments } from './path3_seed.js';
+import { path4Segments } from './path4_seed.js';
 
 dotenv.config();
 
@@ -12,6 +13,10 @@ interface Choice {
     text: string;
     nextSegmentId: number | null;
     effects?: {
+        inventory?: { [key: string]: number };
+        stats?: { [key: string]: number };
+    };
+    requirements?: {
         inventory?: { [key: string]: number };
         stats?: { [key: string]: number };
     };
@@ -66,7 +71,7 @@ const seedDB = async () => {
                 backgroundImage: '/imgs/prison_cell_closed.webp',
             },
         ];
-        const allSegments = baseStorySegment.concat(path1Segments, path2Segments, path3Segments);
+        const allSegments = baseStorySegment.concat(path1Segments, path2Segments, path3Segments, path4Segments);
         await StorySegment.insertMany(allSegments);
 
         console.log('Data imported successfully');

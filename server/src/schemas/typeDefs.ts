@@ -10,16 +10,27 @@ const typeDefs = `
     backgroundImage: String
   }
 
+  type Requirements {
+    inventory: JSON
+    stats: JSON
+  }
+
   type Choice {
     text: String!
     nextSegmentId: Int!
     effects: Effects
+    requirements: Requirements
     soundEffect: String
   }
 
   type Effects {
     inventory: JSON
     stats: JSON
+  }
+
+  type Equipment {
+    weapon: String
+    armor: String
   }
 
   type User {
@@ -32,8 +43,9 @@ const typeDefs = `
     currentSegmentId: Int!
     inventory: JSON
     stats: JSON
+    equipment: Equipment
   }
-  
+
   input UserInput {
     username: String!
     email: String!
@@ -62,6 +74,8 @@ const typeDefs = `
     login(email: String!, password: String!): Auth
     choosePath(segmentId: Int!, choiceIndex: Int!): StorySegment
     resetGame: User
+    equipItem(itemName: String!): User
+    unequipItem(slot: String!): User
   }
 `;
 

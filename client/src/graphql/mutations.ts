@@ -10,6 +10,10 @@ export const LOGIN_USER = gql`
             email
             inventory
             stats
+            equipment {
+            weapon
+            armor
+            }
             currentSegmentId
             wins
             losses
@@ -28,6 +32,10 @@ export const SIGNUP_USER = gql`
             email
             inventory
             stats
+            equipment {
+            weapon
+            armor
+            }
             currentSegmentId
             wins
             losses
@@ -49,6 +57,10 @@ export const CHOOSE_PATH = gql`
             inventory
             stats
             }
+            requirements {
+            inventory
+            stats
+            }
         }
         ending
         win
@@ -65,9 +77,41 @@ export const RESET_GAME = gql`
         email
         inventory
         stats
+        equipment {
+            weapon
+            armor
+        }
         currentSegmentId
         wins
         losses
+        }
+    }
+`;
+
+export const EQUIP_ITEM = gql`
+    mutation EquipItem($itemName: String!) {
+        equipItem(itemName: $itemName) {
+        id
+        inventory
+        stats
+        equipment {
+            weapon
+            armor
+        }
+        }
+    }
+`;
+
+export const UNEQUIP_ITEM = gql`
+    mutation UnequipItem($slot: String!) {
+        unequipItem(slot: $slot) {
+        id
+        inventory
+        stats
+        equipment {
+            weapon
+            armor
+        }
         }
     }
 `;

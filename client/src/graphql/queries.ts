@@ -14,6 +14,10 @@ export const GET_STORY_SEGMENT = gql`
             inventory
             stats
             }
+            requirements {
+            inventory
+            stats
+            }
         }
         ending
         win
@@ -31,6 +35,10 @@ export const ME = gql`
         email
         inventory
         stats
+        equipment {
+            weapon
+            armor
+        }
         currentSegmentId
         wins
         losses

@@ -9,6 +9,7 @@ interface IUser extends Document {
     losses: Number;
     inventory?: { [key: string]: number };
     stats?: { [key: string]: number };
+    equipment?: { weapon: string | null; armor: string | null };
     currentSegmentId: Number ;
     comparePassword(password: string): Promise<boolean>;
 }
@@ -19,6 +20,13 @@ const userSchema = new Schema<IUser>({
     password: { type: String, required: true, minlength: 8 },
     inventory: { type: Schema.Types.Mixed },
     stats: { type: Schema.Types.Mixed },
+    equipment: {
+        type: {
+            weapon: { type: String, default: null },
+            armor:  { type: String, default: null },
+        },
+        default: () => ({ weapon: null, armor: null }),
+    },
     wins: { type: Number, default: 0 },
     losses: { type: Number, default: 0 },
     currentSegmentId: { type: Number, default: 0 },

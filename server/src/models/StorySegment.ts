@@ -6,7 +6,11 @@ interface Choice {
     effects?: {
         inventory?: { [key: string]: number };
         stats?: { [key: string]: number };
-    },
+    };
+    requirements?: {
+        inventory?: { [key: string]: number };
+        stats?: { [key: string]: number };
+    };
     soundEffect?: string;
 }
 
@@ -30,6 +34,10 @@ const storySegmentSchema: Schema = new Schema({
         text: { type: String, required: true },
         nextSegmentId: { type: Number },
         effects: {
+            inventory: { type: Schema.Types.Mixed },
+            stats: { type: Schema.Types.Mixed },
+        },
+        requirements: {
             inventory: { type: Schema.Types.Mixed },
             stats: { type: Schema.Types.Mixed },
         },

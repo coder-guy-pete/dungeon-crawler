@@ -618,17 +618,17 @@ export const path1Segments = [
     {
         _id: new mongoose.Types.ObjectId(),
         segmentId: 43,
-        text: 'It\'s disgusting, and smells more abhorrent than anything you could have possibly imagined. It\'s dark, it\'s cold, and the long tunnel passage seems to go on endlessly. Just when you have given up all hope, and think you might die there in that tunnel, you reach the end of the tunnel. It lets out into a river bank. You are free! far from the reaches of the castle.',
+        text: 'It\'s disgusting, and smells more abhorrent than anything you could have possibly imagined. It\'s dark, it\'s cold, and the long tunnel passage seems to go on endlessly. Just when you have given up all hope, and think you might die there in that tunnel, you reach the end of the tunnel. It lets out into a river bank. You are free! Far from the reaches of the castle — but you are not safe yet. The forest stretches before you.',
         choices: [
             {
-                text: 'You Win!',
-                nextSegmentId: 0,
+                text: 'Run for the tree line.',
+                nextSegmentId: 100,
                 effects: {},
                 soundEffect: '626259',
             },
         ],
-        ending: true,
-        win: true,
+        ending: false,
+        win: false,
         loss: false,
         backgroundImage: './imgs/sewer_exit.webp',
     },
@@ -836,17 +836,17 @@ export const path1Segments = [
     {
         _id: new mongoose.Types.ObjectId(),
         segmentId: 49,
-        text: 'You keep dragging yourself through the darkness. You can feel the walls closing in on you. You can hear the sound of water dripping. You can feel the cold seeping into your bones. You can feel the fear creeping up your spine. But you remind yourself that it is better to die fighting than to die waiting. You crawl and you crawl until eventually you see a light. You see the light of day. You see freedom. You see the end of the tunnel. You are free!',
+        text: 'You keep dragging yourself through the darkness. You can feel the walls closing in on you. You can hear the sound of water dripping. You can feel the cold seeping into your bones. You can feel the fear creeping up your spine. But you remind yourself that it is better to die fighting than to die waiting. You crawl and you crawl until eventually you see a light. You see the light of day. You see freedom. You see the end of the tunnel. You emerge onto a river bank — but you are not safe yet. The forest stretches before you.',
         choices: [
             {
-                text: 'You Win!',
-                nextSegmentId: 0,
+                text: 'Run for the tree line.',
+                nextSegmentId: 100,
                 effects: {},
                 soundEffect: '626259',
             },
         ],
-        ending: true,
-        win: true,
+        ending: false,
+        win: false,
         loss: false,
         backgroundImage: './imgs/sewer_exit.webp',
     },
@@ -951,6 +951,7 @@ export const path1Segments = [
                 text: 'Light the gunpowder and make a run for it.',
                 nextSegmentId: 53,
                 effects: { inventory: { "Black Powder": -1 }, stats: { Luck: 2 } },
+                requirements: { inventory: { "Black Powder": 1 } },
                 soundEffect: '8320',
             }
         ],
