@@ -7,13 +7,9 @@ export default defineConfig({
   plugins: [react(), tsconfigPaths()],
   server: {
     port: 3000,
-    open: true,
     proxy: {
-    '/graphql': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
-        secure: false,
-      },
+      // Set API_PORT if something else on your machine uses 3001.
+      '/graphql': `http://localhost:${process.env.API_PORT ?? 3001}`,
     },
   },
 });

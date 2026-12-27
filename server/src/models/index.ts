@@ -1,4 +1,1 @@
-import StorySegment from './StorySegment.js';
-import User from './User.js';
-
-export { User, StorySegment };
+export { default as User } from './User.js';

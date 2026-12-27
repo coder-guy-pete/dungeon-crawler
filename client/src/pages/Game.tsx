@@ -1,146 +1,140 @@
-import { useState, useEffect } from 'react';
-import { useQuery, useMutation } from '@apollo/client';
-import { GET_STORY_SEGMENT, ME, GET_SOUND } from '../graphql/queries';
-import { CHOOSE_PATH, RESET_GAME } from '../graphql/mutations';
-import { useNavigate } from 'react-router-dom';
-import { useAuthService } from '../utils/auth';
-import { Box, Card, Button, Flex, Heading, Text, Spinner } from '@chakra-ui/react';
-import Inventory from '../components/Inventory';
-import Stats from '../components/Stats';
+import { useCallback, useEffect, useState } from 'react';
+import { useApolloClient, type ApolloError } from '@apollo/client';
+import { GAME, MOVES, type Move } from '../graphql/operations';
+import type { Game as GameState } from '../game/types';
+import { isMuted, playSound, setMuted } from '../game/sound';
+import authService from '../utils/auth';
+import SceneStage from '../components/SceneStage';
+import TextBox from '../components/TextBox';
+import ChoiceMenu from '../components/ChoiceMenu';
+import DiceRoll from '../components/DiceRoll';
+import HeroPanel from '../components/HeroPanel';
+import Pack from '../components/Pack';
+import EndPage from '../components/EndPage';
 
-function Game() {
-    const [segmentId, setSegmentId] = useState(0);
-    const [isAudioPlaying, setIsAudioPlaying] = useState(false)
-    const [isHovered, setIsHovered] = useState(false);
-    const { loading, error, data } = useQuery<{ getStorySegment: { text: string; choices: { text: string, nextSegmentId: number, soundEffect: string }[], backgroundImage: string } }>(GET_STORY_SEGMENT, { variables: { segmentId } });
-    const { loading: meLoading, error: meError, data: meData } = useQuery(ME);
-    const { loading: soundLoading, error: soundError, refetch: getSoundUrl } = useQuery(GET_SOUND, { variables: { soundQuery: null }, skip: true });
-    const [choosePath] = useMutation(CHOOSE_PATH, { refetchQueries: [{ query: ME }] });
-    const [resetGame] = useMutation(RESET_GAME);
-    const navigate = useNavigate();
-    const authService = useAuthService();
+const wornIds = (game: GameState) => Object.fromEntries(game.gear.map((g) => [g.slot, g.item?.id ?? null]));
 
-    useEffect(() => {
-        if (meData) {
-            setSegmentId(meData.me.currentSegmentId);
+export default function Game() {
+    const client = useApolloClient();
+    /** The page on screen. */
+    const [game, setGame] = useState<GameState | null>(null);
+    /** The page the dice are about to turn to. */
+    const [rolled, setRolled] = useState<GameState | null>(null);
+    const [typed, setTyped] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [muted, setMutedState] = useState(isMuted);
+    const [confirming, setConfirming] = useState(false);
+
+    const fail = useCallback((err: unknown) => {
+        const { graphQLErrors = [], message } = err as ApolloError;
+        if (graphQLErrors.some((e) => e.extensions?.code === 'UNAUTHENTICATED')) authService.logout();
+        else setError(graphQLErrors[0]?.message ?? message ?? 'Something went wrong.');
+    }, []);
+
+    const load = useCallback(async () => {
+        const { data } = await client.query<{ game: GameState }>({ query: GAME, fetchPolicy: 'no-cache' });
+        setGame(data.game);
+        // Left in the middle of a failed roll: put the dice back on the table.
+        setRolled(data.game.awaitingLuck ? data.game : null);
+    }, [client]);
+
+    useEffect(() => { load().catch(fail); }, [load, fail]);
+
+    const show = useCallback((next: GameState) => {
+        if (game) {
+            if (next.status === 'dead' && game.status === 'alive') playSound('death');
+            else if (next.status === 'ended') playSound('ending');
+            else if (next.hero.hp < game.hero.hp) playSound('hurt');
+            else if (next.hero.hp > game.hero.hp) playSound('heal');
         }
-    }, [meData]);
+        setGame(next);
+        setRolled(null);
+        window.scrollTo({ top: 0 });
+    }, [game]);
 
-    if (loading || meLoading || soundLoading) return (
-    <Flex background="blackAlpha.900" justifyContent="center" alignItems="center" height="100vh">
-        <Text>Loading Content...</Text>
-        <Spinner size="xl" />
-    </Flex>
-    );
-    
-    if (error || meError || soundError) return <p>Error: {error?.message || meError?.message || soundError?.message}</p>;
-
-    const handleChoice = async (choiceIndex: number) => {
+    const move = useCallback(async (name: Move, variables: Record<string, unknown> = {}) => {
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        setConfirming(false);
         try {
-            const { data: choiceData } = await choosePath({ variables: { segmentId, choiceIndex } });
-            const soundEffect = data?.getStorySegment.choices[choiceIndex]?.soundEffect;
-            console.log("Sound Effect: ", soundEffect);
-
-            if (soundEffect) {
-                setIsAudioPlaying(true);
-                const { data: fetchedSoundData } = await getSoundUrl({ soundQuery: soundEffect });
-                console.log("Fetched Sound Data: ", fetchedSoundData);
-
-                if (fetchedSoundData) {
-                    const audio = new Audio(fetchedSoundData.getSound.url);
-                    const startTime = 0;
-                    const endTime = 4;
-
-                    audio.currentTime = startTime;
-                    audio.play();
-
-                    setTimeout(() => {
-                        audio.pause();
-                        setSegmentId(choiceData.choosePath.segmentId);
-                        setIsAudioPlaying(false);
-                    }, (endTime - startTime) * 1000);
-                    if (data?.getStorySegment.choices[choiceIndex]?.text === "You Win!" || data?.getStorySegment.choices[choiceIndex]?.text === "You Lose!") {
-                        handleResetGame();;
-                    }
-                }
-            } else {
-                setSegmentId(choiceData.choosePath.segmentId);
-                setIsAudioPlaying(false);
-                if (data?.getStorySegment.choices[choiceIndex]?.text === "You Win!" || data?.getStorySegment.choices[choiceIndex]?.text === "You Lose!") {
-                    handleResetGame();;
-                }
-            }
+            const { data } = await client.mutate<{ game: GameState }>({ mutation: MOVES[name], variables, fetchPolicy: 'no-cache' });
+            const next = data!.game;
+            if ((name === 'choose' || name === 'resolveRoll') && next.roll) setRolled(next);
+            else if (name === 'equip' || name === 'unequip') { playSound('equip'); setGame(next); }
+            else if (name === 'useItem') { playSound('heal'); setGame(next); }
+            else { playSound('select'); show(next); }
         } catch (err) {
-        console.error(err);
+            fail(err);
+            // Another tab may have moved on; show where the story really is.
+            await load().catch(() => undefined);
+        } finally {
+            setBusy(false);
         }
-    };
+    }, [busy, client, fail, load, show]);
 
-    const handleResetGame = async () => {
-        try {
-        await resetGame();
-        setSegmentId(0);
-        } catch (err) {
-        console.error(err);
-        }
-    };
+    const choose = useCallback((choiceId: string) => { void move('choose', { choiceId }); }, [move]);
 
-    const handleLogout = () => {
-        authService.logout();
-        navigate('/');
-    };
+    if (!game) {
+        return (
+            <main className="page center">
+                <p role="status">{error ?? 'Opening the book...'}</p>
+                {error && <button onClick={() => { setError(null); load().catch(fail); }}>Try again</button>}
+            </main>
+        );
+    }
+
+    // Changing gear is not a new page, so it should not type the page out again.
+    const page = [game.sceneId, game.status, game.note, ...game.text].join('|');
+    const ready = typed === page;
+    const over = game.status !== 'alive';
 
     return (
-        <Box background="blackAlpha.900">
-        <Flex
-            data-testid="game-background" 
-            background={`url('${data?.getStorySegment?.backgroundImage}') no-repeat center center`}
-            w="100vw" h="100vh" direction="column" justifyContent="flex-end" alignItems="center" padding={6}>
-            <Card.Root
-                size="lg"
-                width={['90%', '80%', '70%', '60%']}
-                opacity={isHovered ? 0.9 : 0.6}
-                onMouseOver={() => setIsHovered(true)}
-                onMouseOut={() => setIsHovered(false)}
-                tabIndex={0}>
-                <Card.Body gap={4} backgroundColor="wheat" >
-                    <Heading size="2xl">Dungeon Crawler</Heading>
-                    {data?.getStorySegment && (
-                        <Box>
-                        <Text fontSize="md"> {data.getStorySegment.text}</Text>
-                        <Flex direction="column" gap={4} justifyContent="space-between" mt={4}>
-                        {data.getStorySegment.choices.map((choice, index) => (
-                            <Button key={index} w="fit-content" whiteSpace="normal" onClick={() => handleChoice(index)} disabled={isAudioPlaying}>
-                            {choice.text}
-                            </Button>
-                        ))}
-                        </Flex>
-                        {meData?.me && (
-                            <Box display="flex" flexDirection="column" justifyContent="center" gap={4} mt={4}>
-                                <Box display="flex" justifyContent="space-between" gap={4}>
-                                    <Flex direction="column" gap={2} mt={4} w="50%">
-                                    <Inventory inventory={meData?.me?.inventory || []} />
-                                    </Flex>
-                                    <Flex direction="column" gap={2} mt={4}>
-                                        <Stats stats={meData?.me?.stats || []} />
-                                    </Flex>
-                                </Box>
-                                <Flex gap={4} align="center" justifyContent="space-between" borderTop="dashed 1px" borderColor="blackAlpha.600" pt={4} pl={4} pr={4}>
-                                    <Button w="fit-content" variant="surface" colorPalette="red" onClick={handleLogout}>Log Out</Button>
-                                    <Flex gap={4} border="solid 1px" borderColor="blackAlpha.600" p={2} borderRadius="md">
-                                        <Text>Wins: {meData?.me?.wins}</Text>
-                                        <Text> | </Text>
-                                        <Text>Losses: {meData?.me?.losses}</Text>
-                                    </Flex>
-                                </Flex>
-                            </Box>
-                        )}
-                        </Box>
-                    )}
-                </Card.Body>
-            </Card.Root>
-        </Flex>
-        </Box>
-    );
-};
+        <main className="page">
+            <header className="bar">
+                <h1>{game.chapter < 6 ? `Chapter ${game.chapter}: ` : ''}{game.chapterTitle}</h1>
+                <nav>
+                    <span className="faint">Tales finished {game.record.wins} | Deaths {game.record.losses}</span>
+                    <button aria-pressed={!muted} onClick={() => { setMuted(!muted); setMutedState(!muted); }}>Sound {muted ? 'off' : 'on'}</button>
+                    {!over && (confirming
+                        ? <button className="danger" disabled={busy} onClick={() => void move('newRun')}>Lose this tale?</button>
+                        : <button onClick={() => setConfirming(true)}>Start over</button>)}
+                    <button onClick={() => authService.logout()}>Log out</button>
+                </nav>
+            </header>
 
-export default Game;
+            {error && <p className="box error" role="alert">{error}</p>}
+
+            <div className="console">
+                <div className="story">
+                    <div className="frame">
+                        <SceneStage
+                            art={game.art} cast={game.cast} gear={wornIds(game)} showHero={game.status === 'alive'}
+                            label={`${game.title}${game.cast.length ? `, with ${game.cast.join(' and ')}` : ''}`}
+                        />
+                        <h2 className="scene-title">{game.title}</h2>
+                    </div>
+                    <TextBox key={page} note={game.note} text={game.text} onDone={() => setTyped(page)} />
+                    {ready && !over && (
+                        <section className="box menu">
+                            <ChoiceMenu choices={game.choices} busy={busy || rolled !== null} onChoose={choose} />
+                        </section>
+                    )}
+                    {ready && over && <EndPage game={game} busy={busy} onTurnBack={() => void move('turnBack')} onNewRun={() => void move('newRun')} />}
+                </div>
+                <aside>
+                    <HeroPanel hero={game.hero} />
+                    <Pack game={game} busy={busy || rolled !== null} onMove={(name, variables) => void move(name, variables)} />
+                </aside>
+            </div>
+
+            {rolled?.roll && (
+                <DiceRoll
+                    key={rolled.turn} roll={rolled.roll} luck={rolled.hero.luck} awaitingLuck={rolled.awaitingLuck} busy={busy}
+                    onLuck={(spendLuck) => void move('resolveRoll', { spendLuck })} onContinue={() => show(rolled)}
+                />
+            )}
+        </main>
+    );
+}

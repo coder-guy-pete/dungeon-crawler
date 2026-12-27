@@ -1,203 +1,112 @@
-import mongoose from 'mongoose';
-import { User, StorySegment } from '../models/index.js';
+import type { Types } from 'mongoose';
+import { GraphQLError } from 'graphql';
+import { User } from '../models/index.js';
+import type { IUser } from '../models/User.js';
 import { signToken, AuthenticationError } from '../utils/auth.js';
+import * as engine from '../game/engine.js';
+import type { Run, Slot } from '../game/types.js';
+import { view } from '../game/view.js';
+import { STORY, START, ENDINGS } from '../story/index.js';
 
-interface CreateUserArgs {
-  input: {
-    username: string;
-    email: string;
-    password: string;
-  }
+interface Context {
+    user?: { _id: string; username: string; email: string };
 }
 
-interface LoginArgs {
-  email: string;
-  password: string;
+const token = (user: IUser) => signToken(user.username, user.email, user._id as Types.ObjectId);
+
+const show = (user: IUser, run: Run) =>
+    view(STORY, run, { wins: user.wins, losses: user.losses, endingsFound: user.endingsFound }, ENDINGS.length);
+
+async function currentUser(context: Context): Promise<IUser> {
+    const user = context.user && (await User.findById(context.user._id));
+    if (!user) throw new AuthenticationError('You need to be logged in!');
+    return user;
 }
 
-interface StorySegmentArgs {
-  segmentId: number;
+/** Saves from an older version of the story cannot be resumed. */
+const usable = (run: Run | null): run is Run =>
+    run?.version === engine.RUN_VERSION && run.sceneId in STORY;
+
+async function loadGame(context: Context) {
+    const user = await currentUser(context);
+    if (usable(user.run)) return { user, run: user.run };
+    const run = engine.newRun(STORY, START);
+    await User.updateOne({ _id: user._id }, { $set: { run } });
+    return { user, run };
 }
 
-interface ChoosePathArgs {
-  segmentId: number;
-  choiceIndex: number;
-}
+/** Runs one move against the saved game. The client never says where it is, only what it wants to do. */
+async function play(context: Context, move: (run: Run) => Run) {
+    const { user, run } = await loadGame(context);
+    let next: Run;
+    try {
+        next = move(run);
+    } catch (error) {
+        if (error instanceof engine.RuleError) {
+            throw new GraphQLError(error.message, { extensions: { code: 'RULE' } });
+        }
+        throw error;
+    }
 
-interface AuthContext {
-  user?: {
-    _id: mongoose.Types.ObjectId;
-    username: string;
-    email: string;
-    wins: number;
-    losses: number;
-    inventory?: { [key: string]: number };
-    stats?: { [key: string]: number };
-    currentSegmentId: number;
-  }
+    const died = run.status === 'alive' && next.status === 'dead';
+    const finished = run.status === 'alive' && next.status === 'ended';
+    const ending = finished ? STORY[next.sceneId].ending!.id : null;
+
+    // Matching on the turn stops a double click from playing twice.
+    const saved = await User.findOneAndUpdate(
+        { _id: user._id, 'run.turn': run.turn },
+        {
+            $set: { run: next },
+            $inc: { wins: finished ? 1 : 0, losses: died ? 1 : 0 },
+            ...(ending ? { $addToSet: { endingsFound: ending } } : {}),
+        },
+        { new: true },
+    );
+    if (!saved) throw new GraphQLError('That page has already turned.', { extensions: { code: 'RULE' } });
+    return show(saved, next);
 }
 
 const resolvers = {
-  Query: {
-    me: async (_parent: any, _args: any, context: AuthContext) => {
-      if (context.user) {
-        return User.findOne({ _id: context.user._id });
-      }
-      throw new AuthenticationError('You need to be logged in!');
-    },
-    getStorySegment: async (_parent: any, { segmentId }: StorySegmentArgs) => {
-      return StorySegment.findOne({ segmentId });
-    },
-    getSound: async (_parent: any, { soundQuery }: { soundQuery: string }) => {
-      const apiKey = process.env.FREESOUND_API_KEY;
-      if (!apiKey) {
-        console.error('Freesound API key not configured on the server.');
-        return null;
-      }
-
-      try {
-        const response = await fetch(`https://freesound.org/apiv2/sounds/${soundQuery}/?token=${apiKey}`);
-        const soundData = await response.json();
-        if (soundData && soundData.previews) {
-          return { url: soundData.previews['preview-hq-mp3'] };
-        }
-        return null;
-      } catch (error) {
-        console.error('Error fetching sound:', error);
-        return null;
-      }
-    },
-  },
-  Mutation: {
-    createUser: async (_parent: any, { input }: CreateUserArgs) => {
-      const user = await User.create({ ...input,
-        stats: {
-          HP: 50,
-          Strength: 4,
-          Dexterity: 8,
-          Wisdom: 5,
-          Charm: 6,
-          Luck: 8,
+    Query: {
+        me: (_: unknown, _args: unknown, context: Context) => currentUser(context),
+        game: async (_: unknown, _args: unknown, context: Context) => {
+            const { user, run } = await loadGame(context);
+            return show(user, run);
         },
-      });
-
-      const token = signToken(user.username, user.email, user._id as mongoose.Types.ObjectId);
-      
-      return { token, user };
     },
-    login: async (_parent: any, { email, password }: LoginArgs) => {
-      const user = await User.findOne({ email });
-
-      if (!user) {
-        throw new AuthenticationError('Incorrect credentials');
-      }
-
-      const correctPw = await user.comparePassword(password);
-
-      if (!correctPw) {
-        throw new AuthenticationError('Could not authenticate user');
-      }
-
-      const token = signToken(user.username, user.email, user._id as mongoose.Types.ObjectId);
-
-      return { token, user };
-    },
-    choosePath: async (_parent: any, { segmentId, choiceIndex }: ChoosePathArgs, context: AuthContext) => {
-      if (context.user) {
-        const segment = await StorySegment.findOne({ segmentId });
-        
-        if (!segment) {
-          throw new Error('Segment not found');
-        }
-        const choice = segment.choices[choiceIndex];
-        const nextSegment = await StorySegment.findOne({ segmentId: choice.nextSegmentId });
-
-        let user = await User.findOne({ email: context.user.email });
-
-        if (!user) {
-          throw new Error('User not found');
-        }
-
-        if (choice.effects) {
-          const { inventory, stats } = choice.effects;
-
-          if (inventory) {
-            for (const [key, value] of Object.entries(inventory)) {
-              if (user.inventory && user.inventory[key]) {
-                user.inventory[key] += value;
-              } else {
-                if (user.inventory) {
-                  user.inventory[key] = value;
-                } else {
-                  user.inventory = { [key]: value };
-                }
-              }
+    Mutation: {
+        createUser: async (
+            _: unknown,
+            { input }: { input: { username: string; email: string; password: string } },
+        ) => {
+            const { username, email, password } = input;
+            if (await User.exists({ $or: [{ username }, { email }] })) {
+                throw new GraphQLError('That name or email is already taken.', { extensions: { code: 'BAD_USER_INPUT' } });
             }
-          }
-
-          if (stats) {
-            for (const [key, value] of Object.entries(stats)) {
-              if (user.stats && user.stats[key]) {
-                user.stats[key] += value;
-              } else {
-                if (user.stats) {
-                  user.stats[key] = value;
-                } else {
-                  user.stats = { [key]: value };
-                }
-              }
+            const user = await User.create({ username, email, password });
+            return { token: token(user), user };
+        },
+        login: async (_: unknown, { email, password }: { email: string; password: string }) => {
+            const user = await User.findOne({ email });
+            if (!user || !(await user.comparePassword(password))) {
+                throw new AuthenticationError('Incorrect email or password.');
             }
-          }
-        }
-
-        if (choice.nextSegmentId) {
-          user.currentSegmentId = choice.nextSegmentId
-        }
-
-        if (segment.win) {
-          user.wins = Number(user.wins) + 1;
-        }
-
-        if (segment.loss) {
-          user.losses = Number(user.losses) + 1;
-        }
-
-        await User.findOneAndUpdate({ email: context.user.email }, user);
-        return nextSegment;
-      }
-      throw new AuthenticationError('You need to be logged in!');
+            return { token: token(user), user };
+        },
+        choose: (_: unknown, { choiceId }: { choiceId: string }, context: Context) =>
+            play(context, (run) => engine.choose(STORY, run, choiceId)),
+        resolveRoll: (_: unknown, { spendLuck }: { spendLuck: boolean }, context: Context) =>
+            play(context, (run) => engine.resolveRoll(STORY, run, spendLuck)),
+        equip: (_: unknown, { item }: { item: string }, context: Context) =>
+            play(context, (run) => engine.equip(STORY, run, item)),
+        unequip: (_: unknown, { slot }: { slot: string }, context: Context) =>
+            play(context, (run) => engine.unequip(STORY, run, slot as Slot)),
+        useItem: (_: unknown, { item }: { item: string }, context: Context) =>
+            play(context, (run) => engine.useItem(STORY, run, item)),
+        turnBack: (_: unknown, _args: unknown, context: Context) => play(context, engine.turnBack),
+        newRun: (_: unknown, _args: unknown, context: Context) =>
+            play(context, (run) => ({ ...engine.newRun(STORY, START), turn: run.turn + 1 })),
     },
-    resetGame: async (_parent: any, _args: any, context: AuthContext) => {
-      if (context.user) {
-        const user = await User.findOne({ email: context.user.email });
-
-        if (!user) {
-          throw new Error('User not found');
-        }
-
-        const reset = {
-          stats: {
-            HP: 50,
-            Strength: 4,
-            Dexterity: 8,
-            Wisdom: 5,
-            Charm: 6,
-            Luck: 8,
-          },
-          inventory: {},
-          currentSegmentId: 0,
-        };
-
-        const resetUser = await User.findOneAndUpdate({ email: context.user.email }, reset, { new: true });
-
-        if (!resetUser) {
-          throw new Error('Could not reset user');
-        }
-        return resetUser;
-      }
-      throw new AuthenticationError('You need to be logged in!');
-    },
-  },
 };
 
 export default resolvers;

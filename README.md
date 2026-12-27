@@ -4,74 +4,64 @@
 
 ## Description
 
-  Dungeon Crawler is a turn-by-turn story-based game where the player attempts to free themselves from a prison and find freedom. This application is built on the MERN stack and utilizes GraphQL to interact with MongoDB.
-  
+  You wake in a cell under Castle Mythrodor with the taste of pennies in your mouth and no name. You hang at dawn.
+
+  Dungeon Crawler is a storybook choose-your-own-adventure that plays like an 8-bit console RPG. Pick your path, pick what you carry, roll for the risky things, and try to remember who you were. It has five chapters, six endings, and one of those is well hidden. It runs on the MERN stack with a GraphQL API.
+
+  Play it here: <https://dungeon-crawler-gl7l.onrender.com/>
+
+![The hero, in a stolen mail shirt, meets Wren and Old Nan in the cells](./docs/screenshot.jpg)
+
 ## Table of Contents
 
 * [Description](#description)
-* [Dependencies](#dependencies)
+* [How to play](#how-to-play)
 * [Installation](#installation)
+* [How it is built](#how-it-is-built)
 * [Sources](#sources)
-* [Usage](#usage)
 * [Contributing](#contributing)
 * [License](#license)
 * [Questions](#questions)
 
-## Dependencies
+## How to play
 
-  This project relies on the following dependencies:
-
-* **Vite**: For faster React application development
-* **React**: To create the components, logic, and structure of the application
-* **React Icons**: To add icons to the application
-* **React Router**: To handle routing within the application
-* **Apollo Client**: Facilitates GraphQL data fetching and client-side caching for efficient interaction with the backend API.
-* **Chakra UI**: To style the application and more quickly deploy React components
-* **ESLint**: To quickly identify errors during development
-* **GraphQL**: To design and implement APIs
-* **JWT**: To securely transmit data
-* **Bcrypt**: To hash passwords
-* **Express**: For middleware between Client and Server
-* **Dotenv**: To load environment variables
+* **Risky choices** show their odds. The game rolls a d20, adds your stat and your gear, and compares it with a target. A 1 always fails and a 20 always succeeds.
+* **Failing rarely ends the story.** It hurts, breaks things, or sends you somewhere worse.
+* **Luck** re-rolls a failed check, one point at a time. You gain more with each chapter.
+* **Gear** goes in four slots, and most of it has a price: a sword wins fights and ruins disguises, and mail stops blades and rings like a bell. Some choices only open with the right thing in hand. Dress before you walk into trouble, because you cannot change in the middle of it.
+* **Death** sends you to the start of the chapter, or to a new tale.
+* **Keyboard:** number keys choose, arrows move, Enter or Space skips the typing.
 
 ## Installation
 
-**Prerequisites:**
+**Prerequisites:** Node.js 22 or later. MongoDB only if you want to keep your saves.
 
-* Node.js, npm (or yarn) and MongoDB installed.
+1. Clone this repository and `cd` into it
+2. `npm install`
+3. `npm run play` starts the game on a temporary in-memory database at <http://localhost:3000>. The first run downloads a MongoDB binary.
 
-**Steps:**
+To use a real database, create `server/.env` with `MONGODB_URI` and `JWT_SECRET_KEY`, then run `npm run start:dev`. If something else is using port 3001, set both `PORT` (server) and `API_PORT` (client) to another one.
 
-1. Clone this repository
-2. `cd` into the project folder
-3. Install the dependencies by runnning `npm install`
-4. Build the environment `npm run build`
-5. Seed the database: `npm run seed`
-6. `npm run start:dev` to test the application locally. It should open in your browser automatically, but you can adjust the port in the `vite.config.js` file
-7. `npm run start` to test the production environment locally
+| Command | What it does |
+|---|---|
+| `npm test` | Rules and story tests, then the Cypress component tests |
+| `npm run build` | Builds the server and client |
+| `npm run art` | Rebuilds the scene images and the sprite list |
+| `npx tsx server/test/report.ts` | Simulates thousands of games and reports deaths and endings |
+
+## How it is built
+
+* `server/src/game` holds the rules, as plain functions with no database in them. The server decides everything; the browser only says which choice was made.
+* `server/src/story` is the story, one file per chapter. To add a scene, write it there. The tests fail if a link is broken, a scene or choice can never be reached, or a reader could get stuck.
+* `client/src/sprites` is the pixel art, typed out as letters in one shared palette. The hero is redrawn in whatever you are wearing.
+* `scripts/scenes.mts` paints some scenes in code and converts the rest from `art/source`.
+
+The first version grew out of [this decision tree](./docs/dungeon_crawler_decision_tree.jpg). It was only near the end that my instructor pointed out I had inadvertently built a linked list without knowing what one was.
 
 ## Sources
 
-The following are images that were utilized by artists throughout the creation of this project:
-
-* [dungeon_entrance image](<https://www.reddit.com/r/PixelArt/comments/b4f0z2/classic_dungeon_entrance/>)
-* [waterfall image](<https://www.newgrounds.com/art/view/glhuun/pixel-waterfall>)
-
-## Usage
-
-The game is deployed here: <https://dungeon-crawler-gl7l.onrender.com/>
-
-![GIF of the game](./client/public/docs/dungeon_crawler.gif)
-
-A good deal of time was spent building out the decision tree for this project: ![decision tree](./client/public/docs/dungeon_crawler_decision_tree.jpg) This determines the actions a user can take throughout the game. It wasn't until I was nearly done with the decision tree that my instructor pointed out to me that I had inadvertantly created a linked list, without knowing what that was prior to starting. A more in-depth view of this decision tree is available [here](<https://miro.com/app/board/uXjVIPmG7Rs=/?share_link_id=182464117585>).
-
-### Core Functionality
-
-* A homepage to share basic information about the game
-* A sign up page where you can create an account
-* A login page where you can authenticate your access
-* A game page that powers the application
-* Users make choices, have an inventory, have stats, and a win/loss record
+* Fonts: [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) and [VT323](https://fonts.google.com/specimen/VT323)
+* [Skull icon from Flaticon](https://www.flaticon.com/free-icons/skull)
 
 ## Contributing
 

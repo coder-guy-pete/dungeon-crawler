@@ -1,415 +1,116 @@
-import Game from './Game'
-import { mount } from 'cypress/react'
+import { ApolloClient, ApolloLink, ApolloProvider, InMemoryCache, Observable } from '@apollo/client';
+import { mount } from 'cypress/react';
+import type { Game as GameState, Item } from '../game/types';
+import '../retro.css';
+import Game from './Game';
 
-import { MockedProvider } from '@apollo/client/testing'
-import { MemoryRouter } from 'react-router-dom'
-import { Provider } from '../components/ui/provider'
-import { ME, GET_STORY_SEGMENT, GET_SOUND } from '../graphql/queries'
-import { CHOOSE_PATH } from '../graphql/mutations'
+const item = (over: Partial<Item>): Item => ({
+    id: 'iron-bar', qty: 1, name: 'Iron Bar', kind: 'gear', description: 'A leg of your own cot.',
+    slot: 'weapon', perk: null, heal: null, effects: [{ label: 'Force', value: 4 }], ...over,
+});
+const stone = item({ id: 'sharp-stone', name: 'Sharp Stone', effects: [{ label: 'Tinker', value: 2 }] });
+const slots = (weapon: Item | null): GameState['gear'] => ['weapon', 'offhand', 'armor', 'trinket'].map((slot) => ({ slot, item: slot === 'weapon' ? weapon : null }));
 
-const meQueryMockInitial = {
-  request: {
-    query: ME,
-  },
-  result: {
-    data: {
-      me: {
-        __typename: 'User',
-        id: '67e0646b102f77c7b79751b9',
-        username: 'testuser1',
-        email: 'test@email.com',
-        inventory: {
-          "Loose Stone": 1,
-        },
-        stats: {
-          "HP": 50,
-          "Strength": 4,
-          "Dexterity": 10,
-          "Wisdom": 5,
-          "Charm": 6,
-          "Luck": 8
-        },
-        wins: 0,
-        losses: 12,
-        currentSegmentId: 0
-      },
-    },
-  },
+const door: GameState = {
+    turn: 3, status: 'alive', sceneId: 'c1_door', chapter: 1, chapterTitle: 'The Cell', title: 'The Door', art: 'cell_closed', cast: [],
+    note: null, text: ['Oak, banded with iron.'], tense: false,
+    choices: [
+        { id: 'pick', text: 'Pick the lock.', locked: null, check: { approach: 'Tinker', stat: 'dexterity', dc: 14, odds: 65, parts: [{ label: 'Dexterity', value: 4 }, { label: 'Sharp Stone', value: 2 }] } },
+        { id: 'pry', text: 'Pry the hinges.', locked: 'Needs a lever in your hand.', check: null },
+        { id: 'back', text: 'Step away.', locked: null, check: null },
+    ],
+    roll: null, awaitingLuck: false, ending: null,
+    hero: { hp: 16, maxHp: 20, luck: 2, maxLuck: 5, strength: 2, dexterity: 4, wisdom: 3, charm: 3, block: 0, memories: 0, honed: false },
+    gear: slots(stone), satchel: [item({})],
+    record: { wins: 0, losses: 1, endingsFound: [], totalEndings: 6 },
 };
+const roll = { approach: 'Tinker', die: 3, bonus: 6, total: 9, dc: 14, success: false, lucky: false, broke: null };
+const open: GameState = { ...door, turn: 5, sceneId: 'c1_open', title: 'Over the Threshold', note: 'The lock gives up with a sigh.', text: ['The corridor breathes on you.'], choices: [{ id: 'go', text: 'Step out.', locked: null, check: null }] };
 
-const meQueryMock_Segment1 = {
-  request: {
-    query: ME,
-  },
-  result: {
-    data: {
-      me: {
-        __typename: 'User',
-        id: '67e0646b102f77c7b79751b9',
-        username: 'testuser1',
-        email: 'test@email.com',
-        inventory: {
-          "Loose Stone": 1,
-          "Sharp Stone": 1,
-        },
-        stats: {
-          "HP": 50,
-          "Strength": 4,
-          "Dexterity": 11,
-          "Wisdom": 5,
-          "Charm": 6,
-          "Luck": 8
-        },
-        wins: 0,
-        losses: 12,
-        currentSegmentId: 1
-      },
-    },
-  },
-};
+/** Answers each request with the next page, and remembers what was asked. */
+function openBook(...pages: GameState[]) {
+    const asked: { name: string; variables: Record<string, unknown> }[] = [];
+    const link = new ApolloLink((operation) => new Observable((observer) => {
+        const field = operation.query.definitions.find((d) => d.kind === 'OperationDefinition')!.selectionSet.selections[0];
+        asked.push({ name: field.kind === 'Field' ? field.name.value : '', variables: operation.variables });
+        observer.next({ data: { game: pages[Math.min(asked.length, pages.length) - 1] } });
+        observer.complete();
+    }));
+    const client = new ApolloClient({ link, cache: new InMemoryCache({ addTypename: false }) });
+    mount(<ApolloProvider client={client}><Game /></ApolloProvider>);
+    // Skip the typewriter, unless the dice are lying on top of the page.
+    if (!pages[0].awaitingLuck) cy.get('.text').click();
+    return asked;
+}
 
-const meQueryMock_Segment2_Lose = {
-  request: {
-    query: ME,
-  },
-  result: {
-    data: {
-      me: {
-        __typename: 'User',
-        id: 'testUserId',
-        username: 'testuser',
-        email: 'test@email.com',
-        inventory: { "Item1": 1, "Item2": 1 },
-        stats: { "Stat1": 1, "Stat2": 1 },
-        wins: 0,
-        losses: 0,
-        currentSegmentId: 2
-      },
-    },
-  },
-};
+describe('<Game />', () => {
+    beforeEach(() => { localStorage.setItem('muted', '1'); cy.viewport(1200, 900); });
 
-const getStorySegmentMock_Segment0 = {
-  request: {
-    query: GET_STORY_SEGMENT,
-    variables: {
-      segmentId: 0
-    },
-  },
-  result: {
-    data: {
-      getStorySegment: {
-        __typename: 'StorySegment',
-        segmentId: 0,
-        text: "You wake up in a dark, cold cell. Your head throbs, and you can barely remember anything. What do you do?",
-        choices: [
-          {
-            __typename: 'Choice',
-            nextSegmentId: 1,
-            text: "Feel around the room for anything useful",
-            effects: {
-              __typename: 'Effects',
-              inventory: {
-                "Sharp Stone": 1
-              },
-              stats: {
-                "Dexterity": 1
-              }
-            },
-            soundEffect: "660335"
-          },
-          {
-            __typename: 'Choice',
-            nextSegmentId: 2,
-            text: "Try to calm down and wait for your eyes to adjust",
-            effects: {
-              __typename: 'Effects',
-              inventory: null,
-              stats: {
-                "Wisdom": 1
-              }
-            },
-            soundEffect: "682879"
-          },
-          {
-            __typename: 'Choice',
-            nextSegmentId: 3,
-            text: "Panic and start yelling for help!!",
-            effects: {
-              __typename: 'Effects',
-              inventory: null,
-              stats: {
-                "Charm": -1
-              }
-            },
-            soundEffect: "351598"
-          }
-        ],
-        ending: false,
-        win: false,
-        loss: false,
-        backgroundImage: "/imgs/prison_cell_closed.webp"
-      },
-    },
-  },
-};
+    it('shows the page, the odds, and why a choice is locked', () => {
+        const asked = openBook(door);
+        cy.contains('h1', 'Chapter 1: The Cell');
+        cy.contains('.choice', 'Pick the lock.').should('contain', '65%').and('contain', '+2 Sharp Stone');
+        cy.contains('.choice', 'Pry the hinges.').should('have.attr', 'aria-disabled', 'true').and('contain', 'Needs a lever').click();
+        cy.get('[data-testid=hp]').should('have.text', '16/20').then(() => expect(asked).to.have.length(1));
+    });
 
-const getStorySegmentMock_Segment1 = {
-  request: {
-    query: GET_STORY_SEGMENT,
-    variables: {
-      segmentId: 1
-    },
-  },
-  result: {
-    data: {
-      getStorySegment: {
-        __typename: 'StorySegment',
-        segmentId: 1,
-        text: "You find a loose stone on the floor. It's surprisingly sharp.",
-        choices: [
-          {
-            __typename: 'Choice',
-            nextSegmentId: 2,
-            text: "Examine the stone more closely",
-            effects: {
-              __typename: 'Effects',
-              inventory: null,
-              stats: null
-            },
-            soundEffect: "123456"
-          }
-        ],
-        ending: false,
-        win: false,
-        loss: false,
-        backgroundImage: "/imgs/stone_floor.webp"
-      },
-    },
-  },
-};
+    it('holds a failed roll for Luck, then turns the page', () => {
+        const asked = openBook(door, { ...door, turn: 4, awaitingLuck: true, choices: [], roll }, { ...open, roll: { ...roll, die: 17, total: 23, success: true, lucky: true } });
+        cy.contains('.choice', 'Pick the lock.').click();
+        cy.contains('3 + 6 = 9 against 14');
+        cy.contains('h2', 'The Door');
+        cy.contains('button', 'Spend 1 Luck').click();
+        cy.contains('Success');
+        cy.contains('button', 'Continue').click();
+        cy.contains('h2', 'Over the Threshold');
+        cy.contains('The lock gives up with a sigh.').then(() => {
+            expect(asked.map((a) => a.name)).to.deep.equal(['game', 'choose', 'resolveRoll']);
+            expect(asked[1].variables).to.deep.equal({ choiceId: 'pick' });
+            expect(asked[2].variables).to.deep.equal({ spendLuck: true });
+        });
+    });
 
-const getStorySegmentMock_Segment2_Lose = {
-  request: {
-    query: GET_STORY_SEGMENT,
-    variables: {
-      segmentId: 2
-    },
-  },
-  result: {
-    data: {
-      getStorySegment: {
-        __typename: 'StorySegment',
-        segmentId: 2,
-        text: "The lock is too tough. You've been caught!",
-        choices: [],
-        ending: true,
-        win: false,
-        loss: true,
-        backgroundImage: "/imgs/caught.webp"
-      },
-    },
-  },
-};
+    it('puts an unsettled roll back on the table after a reload', () => {
+        openBook({ ...door, awaitingLuck: true, choices: [], roll });
+        cy.contains('button', 'Accept it');
+    });
 
-const choosePathMock_Segment0 = {
-  request: {
-    query: CHOOSE_PATH,
-    variables: {
-      segmentId: 0,
-      choiceIndex: 0
-    }
-  },
-  result: {
-    data: {
-      choosePath: {
-        __typename: 'User',
-        segmentId: 1
-      }
-    }
-  }
-};
+    it('compares gear before equipping, then dresses the hero', () => {
+        const asked = openBook(door, { ...door, turn: 4, gear: slots(item({})), satchel: [stone] });
+        cy.get('button[aria-label="Iron Bar"]').click();
+        cy.contains('.detail', 'Instead of Sharp Stone').should('contain', 'Force +4').and('contain', 'Tinker -2');
+        cy.contains('button', 'Equip').click();
+        cy.get('button[aria-label="Weapon: Iron Bar"]');
+        cy.get('[data-testid=stage]').should('have.attr', 'data-gear').and('contain', 'iron-bar').then(() => {
+            expect(asked[1]).to.deep.equal({ name: 'equip', variables: { item: 'iron-bar' } });
+        });
+    });
 
-const choosePathMock_Segment1 = {
-  request: {
-    query: CHOOSE_PATH,
-    variables: {
-      segmentId: 1,
-      choiceIndex: 0
-    }
-  },
-  result: {
-    data: {
-      choosePath: {
-        __typename: 'User',
-        segmentId: 2
-      }
-    }
-  }
-};
+    it('locks gear in the middle of danger', () => {
+        openBook({ ...door, tense: true });
+        cy.contains('No time to change gear!');
+        cy.get('button[aria-label="Iron Bar"]').click();
+        cy.contains('button', 'Equip').should('be.disabled');
+    });
 
-const getSoundMock_Segment0_Choice0 = {
-  request: {
-    query: GET_SOUND,
-    variables: {
-      soundQuery: "660335"
-    },
-  },
-  result: {
-    data: {
-      getSound: {
-        __typename: 'Sound',
-        url: 'https://example.com/audio/scuffing.mp3'
-      },
-    },
-  },
-};
+    it('can be played from the keyboard', () => {
+        const asked = openBook(door, { ...open, roll: null });
+        cy.contains('.choice', 'Step away.');
+        cy.get('body').type('3');
+        cy.contains('h2', 'Over the Threshold').then(() => expect(asked[1].variables).to.deep.equal({ choiceId: 'back' }));
+    });
 
-const getSoundMock_Segment1_Choice0 = {
-  request: {
-    query: GET_SOUND,
-    variables: {
-      soundQuery: "123456"
-    },
-  },
-  result: {
-    data: {
-      getSound: {
-        __typename: 'Sound',
-        url: 'https://example.com/audio/examine.mp3'
-      },
-    },
-  },
-};
+    it('offers a way back from death', () => {
+        const asked = openBook({ ...door, status: 'dead', art: 'grave', choices: [], text: ['It was quick.'] }, door);
+        cy.contains('You are dead.');
+        cy.contains('button', 'Turn back').click();
+        cy.contains('h2', 'The Door').then(() => expect(asked[1].name).to.equal('turnBack'));
+    });
 
-const initialRenderMocks = [
-  meQueryMockInitial,
-  getStorySegmentMock_Segment0
-];
-
-describe('<Game /> Component Tests', () => {
-  it('should render initial user data and story segment correctly', () => {
-    mount(
-      <MockedProvider mocks={initialRenderMocks} addTypename={true}>
-        <MemoryRouter>
-          <Provider>
-            <Game />
-          </Provider>
-          </MemoryRouter>
-        </MockedProvider>
-    );
-
-    // Check if the loading message is displayed initially
-    cy.get('p').contains('Loating Content...').should('not.exist');
-
-    // Check if background image is displayed
-    cy.get('[data-testid="game-background"]').should('have.css', 'background-image').and('contain', 'prison_cell_closed.webp');
-    
-    // Check if game card is displayed properly
-    cy.get('h2').contains('Dungeon Crawler').should('exist');
-    cy.get('p').contains('You wake up in a dark, cold cell. Your head throbs, and you can barely remember anything. What do you do?').should('exist');
-    cy.get('button').contains('Feel around the room for anything useful').should('exist');
-    cy.get('button').contains('Try to calm down and wait for your eyes to adjust').should('exist');
-    cy.get('button').contains('Panic and start yelling for help!!').should('exist');
-    cy.get('h2').contains('Inventory').should('exist');
-    cy.get('p').contains('Loose Stone (1)').should('exist');
-    cy.get('h2').contains('Stats').should('exist');
-    cy.get('p').contains('HP (50)').should('exist');
-    cy.get('button').contains('Log Out').should('exist');
-    cy.get('p').contains('Wins: 0').should('exist');
-    cy.get('p').contains('Losses: 12').should('exist');
-  })
-
-  it('should load the next segment when an option is selected', () => {
-    const nextSegmentMocks = [
-      meQueryMockInitial,
-      getStorySegmentMock_Segment0,
-      choosePathMock_Segment0,
-      meQueryMock_Segment1,
-      getStorySegmentMock_Segment1,
-      getSoundMock_Segment0_Choice0,
-    ];
-
-    // Intercept the audio request
-    cy.intercept('GET', '/graphql', (req) => {
-      if (req.body.operationName === 'getSound' && req.body.variables.soundQuery === '*') {
-        req.reply({ data: getSoundMock_Segment0_Choice0.result.data });
-      }
-    }).as('soundData');
-
-    // Stub the Audio constructor and its play method
-    cy.stub(HTMLAudioElement.prototype, 'play').as('audioPlay');
-
-    mount(
-      <MockedProvider mocks={nextSegmentMocks} addTypename={true}>
-        <MemoryRouter>
-          <Provider>
-            <Game />
-          </Provider>
-          </MemoryRouter>
-        </MockedProvider>
-    );
-
-    // Click the first choice button to go to the next segment
-    cy.get('button').contains('Feel around the room for anything useful').click();
-
-    // Wait for the sound data to be fetched and played
-    cy.get('@audioPlay').should('have.been.calledOnce');
-
-    // Check if the background image is updated
-    cy.get('[data-testid="game-background"]').should('have.css', 'background-image').and('contain', 'stone_floor.webp');
-
-    // Check if the new story segment text is displayed
-    cy.get('p').contains('You find a loose stone on the floor. It\'s surprisingly sharp.').should('exist');
-
-    // Check if inventory and stats are updated
-    cy.get('p').contains('Sharp Stone (1)').should('exist');
-    cy.get('p').contains('Dexterity (11)').should('exist');
-  })
-
-  it('should navigate through segments and end with "You Lose!"', () => {
-    const endingMocks = [
-      meQueryMockInitial,
-      getStorySegmentMock_Segment0,
-      choosePathMock_Segment0,
-      meQueryMock_Segment1,
-      getStorySegmentMock_Segment1,
-      choosePathMock_Segment1,
-      meQueryMock_Segment2_Lose,
-      getStorySegmentMock_Segment2_Lose,
-      getSoundMock_Segment0_Choice0,
-      getSoundMock_Segment1_Choice0,
-    ];
-
-    mount(
-      <MockedProvider mocks={endingMocks} addTypename={true}>
-        <MemoryRouter>
-          <Provider>
-            <Game />
-          </Provider>
-          </MemoryRouter>
-        </MockedProvider>
-    );
-
-    // Intercept the audio request
-    cy.intercept('GET', '/graphql', (req) => {
-      if (req.body.operationName === 'getSound' && req.body.variables.soundQuery === '*') {
-        req.reply({ data: getSoundMock_Segment0_Choice0.result.data });
-      }
-    }).as('soundData');
-
-    // Stub the Audio constructor and its play method
-    cy.stub(HTMLAudioElement.prototype, 'play').as('audioPlay');
-
-    // Initial segment loads and user selects an option
-    cy.get('p').contains('You wake up in a dark, cold cell. Your head throbs, and you can barely remember anything. What do you do?').should('exist');
-    cy.get('button').contains('Feel around the room for anything useful').click();
-
-    // Next segment loads and user selects an option
-    cy.get('p').contains('You find a loose stone on the floor. It\'s surprisingly sharp.').should('exist');
-    cy.get('button').contains('Examine the stone more closely').click();
-
-    // Ending segment loads and user has lost
-    cy.get('p').contains('The lock is too tough. You\'ve been caught!').should('exist');
-  })
-})
+    it('closes with the ending and how you got there', () => {
+        openBook({ ...door, status: 'ended', choices: [], ending: { id: 'vanish', title: 'No Name at All', recap: ['You picked the lock with a stone.'] }, record: { ...door.record, endingsFound: ['vanish'] } });
+        cy.contains('The End: No Name at All');
+        cy.contains('You picked the lock with a stone.');
+        cy.contains('Endings found: 1 of 6');
+    });
+});
